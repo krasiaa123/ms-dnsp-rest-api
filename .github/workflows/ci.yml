@@ -1,0 +1,36 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build -c Release
+      - name: Offline tests
+        run: dotnet run -c Release --no-build --project tests/MsDnsp.Tests
+      - name: Check PowerShell scripts
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem . -Recurse -Filter *.ps1 | ForEach-Object {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { Write-Host "$($_.Name):$($e.Extent.StartLineNumber) $($e.Message)"; $bad++ }
+          }
+          exit $bad
+      - name: Build the install folder
+        shell: pwsh
+        run: ./deploy/publish.ps1 -Output publish
+      - name: Windows Service support is included
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: if (-not (Test-Path publish/app/Microsoft.Extensions.Hosting.WindowsServices.dll)) { throw 'missing' }

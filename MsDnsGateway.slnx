@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DnsGateway.Api/DnsGateway.Api.csproj" />
+    <Project Path="src/MsDnsp/MsDnsp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MsDnsp.Tests/MsDnsp.Tests.csproj" />
+  </Folder>
+</Solution>

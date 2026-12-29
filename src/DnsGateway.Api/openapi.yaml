@@ -1,0 +1,178 @@
+openapi: 3.0.3
+info:
+  title: MS-DNSP Gateway
+  version: 1.0.0
+  description: |
+    REST API for Microsoft DNS Server, speaking the native DNS Server Management Protocol (MS-DNSP).
+
+    Press **Authorize** and paste your key under **apiKey**. With Windows sign-in, the browser signs you in by itself.
+    Calls from this page are real: they change the DNS server.
+servers: [{ url: . }]
+tags: [{ name: Servers }, { name: Zones }, { name: Records }]
+security: [{ apiKey: [] }, { windows: [] }]
+paths:
+  /healthz:
+    get: { tags: [Servers], summary: Process health, security: [], responses: { "200": { description: Running } } }
+  /api/v1/servers:
+    get: { tags: [Servers], summary: List the DNS servers you can use, responses: { "200": { description: OK } } }
+  /api/v1/servers/{server}/zones:
+    parameters: [{ $ref: "#/components/parameters/server" }]
+    get:
+      tags: [Zones]
+      summary: List the zones you can read
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Zone" } } } } }, default: { $ref: "#/components/responses/Problem" } }
+    post:
+      tags: [Zones]
+      summary: Create a primary zone (ZoneAdmin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoneRequest" }, examples: {
+        Forward zone: { value: { name: gwapi.local, storage: Domain, dynamicUpdate: Secure } },
+        Reverse zone: { value: { networkId: 10.20.30.0/24, storage: Domain, dynamicUpdate: Secure } } } } } }
+      responses: { "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Zone" } } } }, default: { $ref: "#/components/responses/Problem" } }
+  /api/v1/servers/{server}/zones/{zone}:
+    parameters: [{ $ref: "#/components/parameters/server" }, { $ref: "#/components/parameters/zone" }]
+    get:
+      tags: [Zones]
+      summary: Read one zone
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Zone" } } } }, default: { $ref: "#/components/responses/Problem" } }
+    delete:
+      tags: [Zones]
+      summary: Delete a zone and all its records (ZoneAdmin)
+      parameters: [{ name: confirm, in: query, required: true, description: The zone name again, schema: { type: string } }]
+      responses: { "204": { description: Deleted }, default: { $ref: "#/components/responses/Problem" } }
+  /api/v1/servers/{server}/zones/{zone}/records:
+    parameters: [{ $ref: "#/components/parameters/server" }, { $ref: "#/components/parameters/zone" }]
+    get:
+      tags: [Records]
+      summary: List records
+      parameters:
+        - { name: name, in: query, description: Exact record name. Much faster than reading the whole zone., schema: { type: string } }
+        - { name: type, in: query, schema: { type: string, example: A } }
+        - { name: skip, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: take, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 1000 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { total: { type: integer }, skip: { type: integer }, take: { type: integer }, items: { type: array, items: { $ref: "#/components/schemas/Record" } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [Records]
+      summary: Add a record (Write)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RecordRequest" }, examples: {
+        A: { value: { name: web01, type: A, ttl: 3600, data: { address: 10.20.30.41 } } },
+        AAAA: { value: { name: web01, type: AAAA, ttl: 3600, data: { address: "2001:db8::41" } } },
+        CNAME: { value: { name: www, type: CNAME, ttl: 3600, data: { target: web01.gwapi.local } } },
+        PTR: { value: { name: "41", type: PTR, ttl: 3600, data: { target: web01.gwapi.local } } },
+        MX: { value: { name: "@", type: MX, ttl: 3600, data: { preference: 10, target: mail.gwapi.local } } },
+        SRV: { value: { name: _sip._tcp, type: SRV, ttl: 3600, data: { priority: 0, weight: 100, port: 5060, target: web01.gwapi.local } } },
+        TXT: { value: { name: "@", type: TXT, ttl: 3600, data: { strings: ["v=spf1 -all"] } } } } } } }
+      responses: { "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Record" } } } }, default: { $ref: "#/components/responses/Problem" } }
+  /api/v1/servers/{server}/zones/{zone}/records/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/server" }
+      - { $ref: "#/components/parameters/zone" }
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Records]
+      summary: Read one record
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Record" } } } }, default: { $ref: "#/components/responses/Problem" } }
+    put:
+      tags: [Records]
+      summary: Replace the data or TTL of a record (Write). The ID changes if the data changes.
+      parameters: [{ $ref: "#/components/parameters/ifMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RecordRequest" }, examples: {
+        A: { value: { name: web01, type: A, ttl: 3600, data: { address: 10.20.30.41 } } },
+        AAAA: { value: { name: web01, type: AAAA, ttl: 3600, data: { address: "2001:db8::41" } } },
+        CNAME: { value: { name: www, type: CNAME, ttl: 3600, data: { target: web01.gwapi.local } } },
+        PTR: { value: { name: "41", type: PTR, ttl: 3600, data: { target: web01.gwapi.local } } },
+        MX: { value: { name: "@", type: MX, ttl: 3600, data: { preference: 10, target: mail.gwapi.local } } },
+        SRV: { value: { name: _sip._tcp, type: SRV, ttl: 3600, data: { priority: 0, weight: 100, port: 5060, target: web01.gwapi.local } } },
+        TXT: { value: { name: "@", type: TXT, ttl: 3600, data: { strings: ["v=spf1 -all"] } } } } } } }
+      responses: { "200": { description: Replaced, content: { application/json: { schema: { $ref: "#/components/schemas/Record" } } } }, default: { $ref: "#/components/responses/Problem" } }
+    delete:
+      tags: [Records]
+      summary: Delete one record (Write)
+      parameters:
+        - { $ref: "#/components/parameters/ifMatch" }
+        - { name: updatePtr, in: query, schema: { type: boolean, default: false } }
+      responses: { "204": { description: Deleted }, default: { $ref: "#/components/responses/Problem" } }
+components:
+  securitySchemes:
+    apiKey: { type: apiKey, in: header, name: X-Api-Key }
+    windows: { type: http, scheme: negotiate }
+  parameters:
+    server: { name: server, in: path, required: true, description: A name from GET /api/v1/servers, schema: { type: string }, example: dc1 }
+    zone: { name: zone, in: path, required: true, schema: { type: string }, example: gwapi.local }
+    ifMatch: { name: If-Match, in: header, description: The record's ETag. The call fails with 412 if the record has changed., schema: { type: string } }
+  responses:
+    Problem:
+      description: "Error. 400 invalid, 401 not signed in, 403 not allowed, 404 not found, 409 conflict, 412 changed, 502 refused by the DNS server, 503 server unavailable, 504 outcome unknown."
+      content: { application/problem+json: { schema: { type: object, properties: { title: { type: string }, status: { type: integer }, detail: { type: string }, win32: { type: integer } } } } }
+  schemas:
+    Storage: { type: string, enum: [File, Domain, Forest, Legacy, CustomPartition] }
+    DynamicUpdate: { type: string, enum: [None, NonsecureAndSecure, Secure] }
+    Zone:
+      type: object
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [Cache, Primary, Secondary, Stub, Forwarder, SecondaryCache] }
+        isReverse: { type: boolean }
+        isDsIntegrated: { type: boolean }
+        isAutoCreated: { type: boolean }
+        isPaused: { type: boolean }
+        isReadOnly: { type: boolean }
+        agingEnabled: { type: boolean }
+        dynamicUpdate: { $ref: "#/components/schemas/DynamicUpdate" }
+        storage: { $ref: "#/components/schemas/Storage" }
+        directoryPartition: { type: string }
+        warning: { type: string }
+    ZoneRequest:
+      type: object
+      description: Give either name or networkId.
+      properties:
+        name: { type: string, example: app.corp.example }
+        networkId: { type: string, example: 10.20.30.0/24, description: Creates the matching reverse zone. }
+        storage: { type: string, enum: [File, Domain, Forest, Legacy], default: Domain }
+        dynamicUpdate: { $ref: "#/components/schemas/DynamicUpdate" }
+        aging: { type: boolean, default: false }
+        fileName: { type: string }
+        adminMail: { type: string }
+    RecordData:
+      type: object
+      description: "A, AAAA: address. CNAME, DNAME, NS, PTR: target. MX: preference, target. SRV: priority, weight, port, target. TXT: strings. Targets are always full names."
+      properties:
+        address: { type: string }
+        target: { type: string }
+        preference: { type: integer }
+        priority: { type: integer }
+        weight: { type: integer }
+        port: { type: integer }
+        strings: { type: array, items: { type: string, maxLength: 255 } }
+        serial: { type: integer, readOnly: true }
+        refresh: { type: integer, readOnly: true }
+        retry: { type: integer, readOnly: true }
+        expire: { type: integer, readOnly: true }
+        minimumTtl: { type: integer, readOnly: true }
+        primaryServer: { type: string, readOnly: true }
+        responsiblePerson: { type: string, readOnly: true }
+        hex: { type: string, readOnly: true }
+    RecordRequest:
+      type: object
+      required: [type, data]
+      properties:
+        name: { type: string, example: web01, description: "Relative to the zone. Use @ for the zone itself." }
+        type: { type: string, enum: [A, AAAA, CNAME, DNAME, NS, PTR, MX, TXT, SRV] }
+        ttl: { type: integer, default: 3600 }
+        data: { $ref: "#/components/schemas/RecordData" }
+        updatePtr: { type: boolean, default: false, description: Let the DNS server maintain the matching PTR record. }
+    Record:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        fqdn: { type: string }
+        type: { type: string }
+        ttl: { type: integer }
+        timestamp: { type: string, format: date-time, description: Last refresh. Only on dynamic records. }
+        data: { $ref: "#/components/schemas/RecordData" }
+        etag: { type: string }
+        warning: { type: string }
